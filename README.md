@@ -4,6 +4,8 @@ An office-themed auto-battler you can play alone or against coworkers. Hire a te
 duplicates into stronger versions, stack department and role synergies, place your squad on a grid, and watch it
 fight automatically. Every squad you field is saved as a **ghost** that coworkers can fight later.
 
+**Play it: https://squadclash.onrender.com**
+
 Angular 21 static site. All game rules live in pure TypeScript under `src/app/engine` and are covered by Vitest.
 
 ```
@@ -91,4 +93,6 @@ round-15 bosses are meant to be spikes.
 ## Deploy
 
 `render.yaml` describes a free Render static site (`npm ci && npx ng build`, publish `dist/squad-clash/browser`, all
-paths rewritten to `index.html`).
+paths rewritten to `index.html`). It is live at https://squadclash.onrender.com. The Blueprint was created from the
+public repo URL, so Render does not auto-deploy on push: use **Manual Deploy** in the Render dashboard, or give
+Render's GitHub app access to this repo to turn auto-deploy on.
