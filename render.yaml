@@ -1,0 +1,17 @@
+# Render Blueprint: https://render.com/docs/blueprint-spec
+# A static site: free, no server, and it never sleeps. Ghosts travel inside the share links, so nothing is stored.
+services:
+  - type: web
+    name: squadclash
+    runtime: static
+    buildCommand: npm ci && npx ng build
+    staticPublishPath: ./dist/squad-clash/browser
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+    # Every path (/play, /ghost?g=...) is the Angular app.
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html

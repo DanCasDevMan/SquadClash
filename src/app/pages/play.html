@@ -1,0 +1,422 @@
+@if (run(); as run) {
+  <div class="play">
+    <!-- ── Status bar ─────────────────────────────────────────────── -->
+    @let bar = barRun() ?? run;
+    <div class="statusbar">
+      <span class="round"
+        >Round <b>{{ bar.round }}</b>/{{ ROUNDS }}</span
+      >
+      <span class="mode-tag">{{ bar.label }}</span>
+      <span class="lives" title="Lives: lose one per lost round">
+        @for (h of hearts; track h) {
+          <i [class.lost]="h >= bar.lives">❤</i>
+        }
+      </span>
+      <span class="record"
+        >{{ bar.wins }}W – {{ bar.losses }}L
+        @if (bar.streak > 1) {
+          <em class="streak win">🔥{{ bar.streak }}</em>
+        }
+        @if (bar.streak < -1) {
+          <em class="streak loss">🧊{{ -bar.streak }}</em>
+        }
+      </span>
+      <span class="spacer"></span>
+      <span class="gold" title="Interest: +1 gold per 10 saved (max 3)"
+        >🪙 <b>{{ bar.gold }}</b> <small>+{{ nextInterest() }} interest</small></span
+      >
+      <span class="level"
+        >Lv <b>{{ bar.level }}</b>
+        @if (xpNeeded()) {
+          <span class="xpbar"><i [style.width.%]="(bar.xp / xpNeeded()) * 100"></i></span
+          ><small>{{ bar.xp }}/{{ xpNeeded() }}</small>
+        }
+      </span>
+      <button
+        class="btn"
+        (click)="doXp()"
+        [disabled]="bar.over || bar.gold < XP_COST || bar.level >= 8 || phase() !== 'prep'"
+        title="Buy 4 XP (F)"
+      >
+        ⬆ XP <small>{{ XP_COST }}🪙</small>
+      </button>
+      <button
+        class="btn"
+        (click)="toggleShare()"
+        [disabled]="run.over || !run.history.length"
+        title="Share your squads so far as a ghost"
+      >
+        👻 Share
+      </button>
+      <button class="btn ghosty" (click)="abandon()" title="Abandon run">✕</button>
+    </div>
+    @if (shareOpen() && !run.over) {
+      <div class="panel sharebox">
+        <span
+          >Your ghost so far ({{ run.history.length }} round{{
+            run.history.length === 1 ? '' : 's'
+          }}). Coworkers who open it fight your squad from each of those rounds.</span
+        >
+        <div class="share">
+          <input readonly [value]="link()" (focus)="$any($event.target).select()" />
+          <button class="btn fight" (click)="copyShare()">
+            {{ copied() ? 'Copied!' : 'Copy challenge' }}
+          </button>
+        </div>
+      </div>
+    }
+
+    @if (phase() === 'prep' && !run.over) {
+      <div class="prep">
+        <!-- ── Traits ───────────────────────────────────────────── -->
+        <aside class="panel traits">
+          <h3>Traits</h3>
+          @for (t of traits(); track t.def.id) {
+            <div
+              class="trait"
+              [class.active]="t.tier > 0"
+              [style.--tc]="t.def.color"
+              [title]="t.def.blurb + '\n' + t.def.effects.join('\n')"
+            >
+              <span class="tcount">{{ t.n }}</span>
+              <div class="tbody">
+                <b>{{ t.def.name }}</b>
+                <span class="steps">
+                  @for (th of t.def.thresholds; track th; let i = $index) {
+                    <span [class.on]="t.tier > i">{{ th }}</span>
+                  }
+                </span>
+                <small>{{ t.effect }}</small>
+              </div>
+            </div>
+          } @empty {
+            <p class="hint">
+              Units share traits: a department and a role. Field 2 different units with the same
+              trait to switch it on.
+            </p>
+          }
+        </aside>
+
+        <!-- ── Board, bench ───────────────────────────────────────── -->
+        <section class="center">
+          <div class="board-label">
+            Your squad
+            <small>({{ run.board.length }}/{{ run.level }} units · front row on top)</small>
+          </div>
+          <div class="board">
+            @for (y of rows; track y) {
+              @for (x of cols; track x) {
+                @let b = boardAt(x, y);
+                <div
+                  class="cell"
+                  [class.front]="y === 0"
+                  (dragover)="allowDrop($event)"
+                  (drop)="drop($event, { where: 'board', x, y })"
+                  (click)="
+                    b
+                      ? clickUnit(b.id, { where: 'board', x, y })
+                      : clickEmpty({ where: 'board', x, y })
+                  "
+                  [class.target]="selected() !== null && !b"
+                >
+                  @if (b) {
+                    <div
+                      class="unit"
+                      draggable="true"
+                      (dragstart)="dragStart($event, b.id)"
+                      [class.sel]="selected() === b.id"
+                      (mouseenter)="hovered.set({ unitId: b.unitId, star: b.star, id: b.id })"
+                      (mouseleave)="hovered.set(null)"
+                    >
+                      <app-token [unitId]="b.unitId" [star]="b.star" [size]="54" />
+                    </div>
+                  }
+                </div>
+              }
+            }
+          </div>
+          <div class="board-label">Bench <small>(not fighting)</small></div>
+          <div class="bench">
+            @for (i of benchSlots; track i) {
+              @let o = run.bench[i];
+              <div
+                class="cell"
+                (dragover)="allowDrop($event)"
+                (drop)="drop($event, { where: 'bench', slot: i })"
+                (click)="
+                  o
+                    ? clickUnit(o.id, { where: 'bench', slot: i })
+                    : clickEmpty({ where: 'bench', slot: i })
+                "
+                [class.target]="selected() !== null && !o"
+              >
+                @if (o) {
+                  <div
+                    class="unit"
+                    draggable="true"
+                    (dragstart)="dragStart($event, o.id)"
+                    [class.sel]="selected() === o.id"
+                    (mouseenter)="hovered.set({ unitId: o.unitId, star: o.star, id: o.id })"
+                    (mouseleave)="hovered.set(null)"
+                  >
+                    <app-token [unitId]="o.unitId" [star]="o.star" [size]="46" />
+                  </div>
+                }
+              </div>
+            }
+          </div>
+          @if (toast()) {
+            <div class="toast">{{ toast() }}</div>
+          }
+        </section>
+
+        <!-- ── Scouting and details ───────────────────────────────── -->
+        <aside class="panel side">
+          @if (opponent(); as opp) {
+            <h3>
+              Next: {{ opp.name }}
+              <span class="badge {{ opp.kind }}">{{
+                opp.kind === 'ghost' ? 'ghost' : opp.kind === 'boss' ? 'boss' : 'AI'
+              }}</span>
+            </h3>
+            <div class="mini">
+              @for (y of enemyRows; track y) {
+                @for (x of cols; track x) {
+                  @let e = enemyAt(x, y);
+                  <div class="mcell">
+                    @if (e) {
+                      <span
+                        (mouseenter)="hovered.set({ unitId: e.unitId, star: e.star, enemy: true })"
+                        (mouseleave)="hovered.set(null)"
+                      >
+                        <app-token [unitId]="e.unitId" [star]="e.star" [size]="30" />
+                      </span>
+                    }
+                  </div>
+                }
+              }
+            </div>
+            <div class="chips">
+              @for (t of enemyTraits(); track t.def.id) {
+                <span class="tchip" [style.--tc]="t.def.color" [title]="t.effect"
+                  >{{ t.def.name }} {{ t.n }}</span
+                >
+              }
+            </div>
+          }
+
+          <div class="details">
+            @if (shown(); as s) {
+              @let d = def(s.unitId);
+              <div class="dhead">
+                <app-token [unitId]="s.unitId" [star]="s.star" [size]="44" />
+                <div>
+                  <b>{{ d.name }}</b>
+                  @if (s.enemy) {
+                    <span class="badge ai">enemy</span>
+                  }
+                  <div class="chips">
+                    <span class="tchip" [style.--tc]="trait(d.dept).color">{{
+                      trait(d.dept).name
+                    }}</span>
+                    <span class="tchip" [style.--tc]="trait(d.role).color">{{
+                      trait(d.role).name
+                    }}</span>
+                    <span class="cost-tag c{{ d.cost }}">{{ d.cost }}🪙</span>
+                  </div>
+                </div>
+              </div>
+              <div class="stats">
+                <span>❤ {{ stat(d, s.star, 'hp') }}</span
+                ><span>⚔ {{ stat(d, s.star, 'atk') }}</span> <span>⏱ {{ d.as }}/s</span
+                ><span>🎯 {{ d.range }}</span
+                ><span>🛡 {{ d.armor }}</span
+                ><span>🔷 {{ d.mana }}</span>
+              </div>
+              <p class="ab">
+                <b>{{ d.ability.name }}</b> — {{ ability(d, s.star) }}
+              </p>
+              @if (s.id !== undefined && selected() === s.id) {
+                <button class="btn danger" (click)="sellSelected()">
+                  Sell for {{ sellPrice(s.id) }}🪙 <small>(E)</small>
+                </button>
+              }
+            } @else {
+              <p class="hint">
+                Hover a unit for details. Click a unit, then a cell, to move it (or drag it). Drag
+                onto the shop to sell.
+              </p>
+              <p class="hint">
+                Three copies of a unit merge into a ★★ version; three ★★ make a ★★★.
+              </p>
+            }
+          </div>
+        </aside>
+      </div>
+
+      <!-- ── Shop ─────────────────────────────────────────────────── -->
+      <div class="shopbar" (dragover)="allowDrop($event)" (drop)="dropSell($event)">
+        <div class="shop">
+          @for (id of run.shop; track $index; let i = $index) {
+            @if (id) {
+              @let d = def(id);
+              <button
+                class="card c{{ d.cost }}"
+                (click)="buySlot(i)"
+                [class.poor]="run.gold < d.cost"
+                (mouseenter)="hovered.set({ unitId: id, star: 1 })"
+                (mouseleave)="hovered.set(null)"
+              >
+                @if (ownedCounts().get(id); as n) {
+                  <span class="own">{{ n }}/3</span>
+                }
+                <app-token [unitId]="id" [size]="46" />
+                <span class="cname">{{ d.name }}</span>
+                <span class="ctraits">{{ trait(d.dept).name }} · {{ trait(d.role).name }}</span>
+                <span class="ccost">{{ d.cost }}🪙</span>
+              </button>
+            } @else {
+              <div class="card empty">sold</div>
+            }
+          }
+        </div>
+        <div class="shop-actions">
+          <button
+            class="btn"
+            (click)="doReroll()"
+            [disabled]="run.gold < REROLL_COST"
+            title="New shop (D)"
+          >
+            🔄 Reroll <small>{{ REROLL_COST }}🪙</small>
+          </button>
+          <button
+            class="btn"
+            [class.on]="run.frozen"
+            (click)="toggleFreeze()"
+            title="Keep this shop for next round"
+          >
+            {{ run.frozen ? '🔒 Frozen' : '🔓 Freeze' }}
+          </button>
+          <button class="btn fight" (click)="startFight()">⚔ Fight!</button>
+        </div>
+      </div>
+    }
+
+    @if ((phase() === 'battle' || phase() === 'result') && fight(); as f) {
+      <div class="battle-stage">
+        <app-battle
+          [a]="f.a"
+          [b]="f.b"
+          [seed]="f.seed"
+          [nameA]="'You'"
+          [nameB]="f.opponent.name"
+          (done)="battleDone()"
+        />
+        @if (phase() === 'result') {
+          <div class="result-card {{ f.outcome }}">
+            <h2>
+              {{ f.outcome === 'W' ? 'Victory' : f.outcome === 'L' ? 'Defeat' : 'Draw' }}
+              <small>round {{ f.round }}</small>
+            </h2>
+            @if (mvp(); as m) {
+              <div class="mvp">
+                <app-token [unitId]="m.unitId" [star]="m.star" [size]="36" />
+                <span
+                  >MVP: <b>{{ def(m.unitId).name }}</b> · {{ m.dmg }} damage</span
+                >
+              </div>
+            }
+            @if (!run.over) {
+              <ul class="income">
+                <li>
+                  Salary <b>+{{ f.income.base }}</b>
+                </li>
+                @if (f.income.interest) {
+                  <li>
+                    Interest <b>+{{ f.income.interest }}</b>
+                  </li>
+                }
+                @if (f.income.streak) {
+                  <li>
+                    Streak <b>+{{ f.income.streak }}</b>
+                  </li>
+                }
+                @if (f.income.win) {
+                  <li>
+                    Win bonus <b>+{{ f.income.win }}</b>
+                  </li>
+                }
+                @if (f.income.sales) {
+                  <li>
+                    Sales commission <b>+{{ f.income.sales }}</b>
+                  </li>
+                }
+                @if (f.income.abilities) {
+                  <li>
+                    Closed deals <b>+{{ f.income.abilities }}</b>
+                  </li>
+                }
+                <li class="total">
+                  Total <b>+{{ f.income.total }}🪙</b> · +2 XP
+                </li>
+              </ul>
+              <button class="btn fight" (click)="continue()">Next round →</button>
+            } @else {
+              <button class="btn fight" (click)="continue()">See results →</button>
+            }
+          </div>
+        }
+      </div>
+    }
+
+    @if (run.over && phase() === 'prep') {
+      <div class="end-card">
+        <h2>
+          {{
+            run.lives > 0
+              ? run.wins >= 12
+                ? '🏆 Promoted to the C-suite!'
+                : '🎉 You made it through all 15 rounds!'
+              : '📦 Laid off in round ' + run.round
+          }}
+        </h2>
+        <p class="big">{{ run.wins }}W – {{ run.losses }}L</p>
+        <p class="marks">
+          @for (h of run.history; track h.round) {
+            <span [class]="h.result" [title]="'Round ' + h.round + ' vs ' + h.opponent">{{
+              h.result
+            }}</span>
+          }
+        </p>
+        @if (ghost(); as g) {
+          <p>
+            {{ g.name }}'s record on this seed: <b>{{ g.wins }}W – {{ g.losses }}L</b>.
+            {{
+              run.wins > g.wins
+                ? 'You beat them! 🎉'
+                : run.wins === g.wins
+                  ? 'A tie.'
+                  : 'They are still ahead.'
+            }}
+          </p>
+        }
+        <p>
+          Your squad from every round is now a <b>ghost</b>. Send this link to coworkers: they will
+          fight your round-1 squad in their round 1, your round-2 squad in round 2, and so on, with
+          the same shops you had.
+        </p>
+        <div class="share">
+          <input readonly [value]="link()" (focus)="$any($event.target).select()" />
+          <button class="btn fight" (click)="copyShare()">
+            {{ copied() ? 'Copied!' : 'Copy challenge' }}
+          </button>
+        </div>
+        <pre class="sharetext">{{ shareText() }}</pre>
+        <div class="row">
+          <button class="btn" (click)="newRunHome()">New run</button>
+          <a class="btn ghosty" routerLink="/pool">Ghost pool</a>
+        </div>
+      </div>
+    }
+  </div>
+}
